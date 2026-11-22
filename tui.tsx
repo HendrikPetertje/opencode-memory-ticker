@@ -217,6 +217,7 @@ export default Plugin.define({
         const [selected, setSelected] = createSignal(Math.max(0, Math.min(start, rows.length - 1)));
         let scroll: { scrollTo(position: number): void } | undefined;
         let pendingD = 0;
+        let pendingG = 0;
         const move = (delta: number) => {
           const next = Math.max(0, Math.min(rows.length - 1, selected() + delta));
           setSelected(next);
@@ -297,7 +298,18 @@ export default Plugin.define({
             { bind: "up", run: () => move(-1) },
             { bind: "ctrl+d", run: () => move(10) },
             { bind: "ctrl+u", run: () => move(-10) },
-            { bind: "g", run: () => move(-100000) },
+            { bind: "pagedown", run: () => move(10) },
+            { bind: "pageup", run: () => move(-10) },
+            {
+              bind: "g",
+              run: () => {
+                const now = Date.now();
+                if (now - pendingG < DOUBLE_TAP_MS) {
+                  pendingG = 0;
+                  move(-100000);
+                } else pendingG = now;
+              },
+            },
             { bind: "shift+g", run: () => move(100000) },
             { bind: "home", run: () => move(-100000) },
             { bind: "end", run: () => move(100000) },
@@ -368,7 +380,7 @@ export default Plugin.define({
               {graph && graph.entities.length === 0 && <text fg={pal().muted}>Empty. Press shift+a to add an entity.</text>}
             </scrollbox>
             <text fg={pal().muted} flexShrink={0} wrapMode="word">
-              {"esc close · j/k move · g/G top/bottom · e edit · a add · A new entity · dd delete"}
+              {"esc close · ↑/↓ move · PgUp/PgDn page · Home/End · e edit · a add · A new entity · dd delete"}
             </text>
           </box>
         );
