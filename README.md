@@ -95,6 +95,11 @@ The package also exports `./gui-experimental`, built from `gui.tsx`. It is a pre
 (`dist/` is not committed): `vite build` with the `@opencode/plugin/gui/vite` preset (needs `vite`,
 `vite-plugin-solid`, `solid-js`). Restart OpenCode after adding the export so the service offers it to the desktop app.
 
+### Desktop keys
+
+`<leader>k` (project) and `<leader>shift+k` (global) work in the desktop app too. The leader chord is `ctrl+o`;
+override it, or either key, with the plugin options `leader`, `projectKeybind` and `globalKeybind`.
+
 ## How it works
 
 - `index.ts` (server part) registers the `memory` MCP server and exposes the

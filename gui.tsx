@@ -7,6 +7,7 @@
 import { createEffect, createSignal, For, on as track, onCleanup, Show } from "solid-js";
 import { Command, Plugin, Slot, TitlebarItem, type MountedSession } from "@opencode/plugin/gui";
 import { formatRelation, parseRelation, type Target } from "./memory.ts";
+import { installLeader } from "./leader.ts";
 import { MemoryConfig } from "./rpc.ts";
 
 type Counts = { e: number; o: number; r: number } | null;
@@ -385,6 +386,16 @@ export default Plugin.define({
     ctx.add(Command, () => ({ id: "project", title: "Show project memory", group: "Memory", slash: { name: "memory" }, run: () => openModal("project", ctx.sessions.current()) }));
     ctx.add(Command, () => ({ id: "global", title: "Show global memory", group: "Memory", slash: { name: "memory-global" }, run: () => openModal("global", ctx.sessions.current()) }));
 
-    return () => clearInterval(poll);
+    // The TUI's `<leader>k` and `<leader>shift+k` (options `projectKeybind` / `globalKeybind`, `leader` for the chord).
+    const option = (name: string, fallback: string) => (typeof ctx.options[name] === "string" ? (ctx.options[name] as string) : fallback);
+    const offKeys = installLeader(ctx.options.leader as string | undefined, [
+      { bind: option("projectKeybind", "<leader>k"), run: () => openModal("project", ctx.sessions.current()) },
+      { bind: option("globalKeybind", "<leader>shift+k"), run: () => openModal("global", ctx.sessions.current()) },
+    ]);
+
+    return () => {
+      clearInterval(poll);
+      offKeys();
+    };
   },
 });
