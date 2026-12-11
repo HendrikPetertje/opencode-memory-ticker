@@ -13,6 +13,10 @@ export const MemoryConfig = Rpc.define({
         additionalProperties: false,
       },
     },
+    // Used by the desktop window, which can't read the memory files itself.
+    summary: { input: { type: "object" }, output: { type: "object" } },
+    graph: { input: { type: "object" }, output: { type: "object" } },
+    mutate: { input: { type: "object" }, output: { type: "object" } },
   },
-  events: {},
+  events: { changed: { schema: { type: "object" } } },
 });

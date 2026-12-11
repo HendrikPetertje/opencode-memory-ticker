@@ -6,7 +6,9 @@ An OpenCode V2 plugin that owns everything about `.aim` memory:
   ([mcp-knowledge-graph](https://www.npmjs.com/package/mcp-knowledge-graph)),
 - adds a footer widget with entity, observation and relation counts for global
   and project memory,
-- lets you browse the memories: click a segment, or use the keybinds below.
+- lets you browse and edit the memories: click a segment, or use the keybinds below,
+- has a desktop part (OpenCode Desktop): global and project memory buttons in the session header
+  (titlebar on the start screen) that open the same browse/edit dialog.
 
 ## Requirements
 
@@ -87,13 +89,19 @@ Relations are written as `from --type--> to` (`from type to` works for a
 one-word type). Edits go straight to the memory file; the memory MCP server
 reads it fresh on every call, so the agent sees them right away.
 
+## Desktop
+
+The package also exports `./gui-experimental`, built from `gui.tsx`. It is a prebuilt file, so build it once
+(`dist/` is not committed): `vite build` with the `@opencode/plugin/gui/vite` preset (needs `vite`,
+`vite-plugin-solid`, `solid-js`). Restart OpenCode after adding the export so the service offers it to the desktop app.
+
 ## How it works
 
 - `index.ts` (server part) registers the `memory` MCP server and exposes the
   resolved global path over RPC.
-- `tui.tsx` (TUI part) does not receive plugin options, so it asks the server
-  part for the path over RPC (see `rpc.ts`), then reads the memory files to
-  render the footer widget.
+- `tui.tsx` (TUI part) and `gui.tsx` (desktop part) have no filesystem access and do not receive plugin options.
+  Both use the same RPC (`rpc.ts`: `summary`, `graph`, `mutate`, event `changed`). `store.ts` (server) reads and
+  edits the files and watches the memory folders.
 - `memory.ts` edits the memory file for the dialog (`memory.test.ts`, run
   with `bun test`). It keeps every line it doesn't know, keeps the server's
   `_aim` marker first, and writes atomically.

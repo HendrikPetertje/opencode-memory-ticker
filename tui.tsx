@@ -1,62 +1,18 @@
 /**
  * Footer counter for the `memory` MCP knowledge graph (mcp-knowledge-graph).
  * Shows entities/observations/relations for the global and project stores,
- * as coloured text, refreshes when the files change, and opens a scrollable
- * dialog listing the memories when a segment is clicked.
+ * as coloured text, refreshes when the server reports a change, and opens a scrollable
+ * dialog listing the memories when a segment is clicked. It never touches the
+ * files: everything goes through the RPC in rpc.ts (shared with the desktop part).
  */
 import { Plugin, usePlugin } from "@opencode/plugin/tui";
 import { useTerminalDimensions } from "@opentui/solid";
 import { createSignal } from "solid-js";
 import { RGBA, TextAttributes } from "@opentui/core";
-import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
-import { dirname, join } from "node:path";
-import { resolveGlobalDir } from "./config.ts";
-import {
-  addEntity,
-  addObservation,
-  addRelation,
-  edit as editLine,
-  formatRelation,
-  parseRelation,
-  readLines,
-  remove as removeLine,
-  writeLines,
-  type Line,
-  type Target,
-} from "./memory.ts";
+import { formatRelation, parseRelation, type Target } from "./memory.ts";
 import { MemoryConfig } from "./rpc.ts";
 
-const FILE = "memory-current.jsonl";
-let GLOBAL_DIR = resolveGlobalDir(undefined);
-
-type Counts = { e: number; o: number; r: number } | undefined;
-
-function count(file: string): Counts {
-  if (!existsSync(file)) return undefined;
-  const counts = { e: 0, o: 0, r: 0 };
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const row = JSON.parse(line);
-      if (row.type === "entity") {
-        counts.e++;
-        counts.o += Array.isArray(row.observations) ? row.observations.length : 0;
-      } else if (row.type === "relation") counts.r++;
-    } catch {}
-  }
-  return counts;
-}
-
-function projectDir(start: string | undefined): string | undefined {
-  let dir = start;
-  while (dir) {
-    const candidate = join(dir, ".aim");
-    if (candidate !== GLOBAL_DIR && existsSync(candidate)) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
-}
+type Counts = { e: number; o: number; r: number } | null | undefined;
 
 const ICON = { globe: "\uF0AC", folder: "\uF07B", folderOpen: "\uF115" };
 const COMPACT_BELOW = 100;
@@ -99,71 +55,40 @@ const fmt = (c: Counts) => (c ? `${c.e}e ${c.o}o ${c.r}r` : "");
 type Entity = { name: string; type: string; observations: string[] };
 type Relation = { from: string; to: string; type: string };
 type Graph = { entities: Entity[]; relations: Relation[] } | undefined;
-
-function load(file: string | undefined): Graph {
-  if (!file || !existsSync(file)) return undefined;
-  const graph = { entities: [] as Entity[], relations: [] as Relation[] };
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const row = JSON.parse(line);
-      if (row.type === "entity") {
-        graph.entities.push({ name: row.name, type: row.entityType, observations: row.observations ?? [] });
-      } else if (row.type === "relation") {
-        graph.relations.push({ from: row.from, to: row.to, type: row.relationType });
-      }
-    } catch {}
-  }
-  return graph;
-}
+type Scope = "global" | "project";
 
 export default Plugin.define({
   id: "memory-ticker.tui",
   async setup(context) {
-    try {
-      const location = context.location ?? context.data.location.default();
-      const reply = (await context.client.rpc(MemoryConfig).globalDir({}, { location })) as { path: string };
-      GLOBAL_DIR = reply.path;
-    } catch (error) {
-      console.error("[memory-ticker] could not read global path from server:", (error as Error).message);
-      GLOBAL_DIR = resolveGlobalDir(context.options);
-    }
     const [state, update] = context.storage.memory("memory-ticker", {
       initial: { g: "…", p: "…" },
     });
 
-    const currentProject = () => {
-      const dir = projectDir(context.location?.directory ?? context.data.location.default()?.directory);
-      return dir ? join(dir, FILE) : undefined;
-    };
+    const rpc = () => context.client.rpc(MemoryConfig) as any;
+    const directory = () => context.location?.directory ?? context.data.location.default()?.directory;
 
-    const refresh = () => {
-      const dir = projectDir(context.location?.directory ?? context.data.location.default()?.directory);
-      const g = fmt(count(join(GLOBAL_DIR, FILE)));
-      const p = fmt(dir ? count(join(dir, FILE)) : undefined);
-      if (g !== state.g || p !== state.p) {
-        update((draft) => {
-          draft.g = g;
-          draft.p = p;
-        });
+    const refresh = async () => {
+      try {
+        const reply = await rpc().summary({ directory: directory() });
+        const g = fmt(reply?.global);
+        const p = reply?.hasProject ? fmt(reply?.project) : "";
+        if (g !== state.g || p !== state.p) {
+          update((draft) => {
+            draft.g = g;
+            draft.p = p;
+          });
+        }
+      } catch {
+        // The server registers its RPC a moment after the TUI starts; the next event or poll retries.
       }
     };
-
-    const watchers: FSWatcher[] = [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(refresh, 150);
-    };
-    const dirs = [GLOBAL_DIR, projectDir(context.location?.directory)].filter((d): d is string => !!d);
-    for (const dir of dirs) {
-      try {
-        watchers.push(watch(dir, schedule));
-      } catch {}
-    }
-    // Catches stores created after startup (no directory to watch yet).
-    const poll = setInterval(refresh, 5000);
-    refresh();
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = rpc().events.on("changed", () => void refresh());
+    } catch {}
+    // Catches stores created after startup and a server that restarted.
+    const poll = setInterval(() => void refresh(), 30_000);
+    void refresh();
 
     type Row =
       | { kind: "entity"; entity: Entity }
@@ -189,14 +114,22 @@ export default Plugin.define({
       return undefined;
     };
 
-    const open = (title: string, icon: string, kind: "global" | "project", file: string | undefined, start = 0) => {
-      const reopen = (at: number) => open(title, icon, kind, file, at);
-      /** Runs a change on the file, reports problems, and reopens the dialog on `at`. */
-      const change = (at: number, mutate: (lines: Line[]) => Line[]) => {
+    const open = async (title: string, icon: string, kind: Scope, start = 0) => {
+      const reopen = (at: number) => void open(title, icon, kind, at);
+      let graph: Graph;
+      try {
+        const reply = await rpc().graph({ scope: kind, directory: directory() });
+        graph = reply?.exists ? (reply.graph as Graph) : undefined;
+      } catch (error) {
+        context.ui.toast.show({ variant: "error", title: "Memory", message: (error as Error).message ?? String(error) });
+        return;
+      }
+      /** Applies one change on the server, reports problems, and reopens the dialog on `at`. */
+      const change = async (at: number, op: Record<string, unknown>) => {
         try {
-          if (!file || !existsSync(file)) throw new Error("no memory file yet; let the agent store something first");
-          writeLines(file, mutate(readLines(file)));
-          refresh();
+          const reply = await rpc().mutate({ scope: kind, directory: directory(), op });
+          if (!reply?.ok) context.ui.toast.show({ variant: "error", title: "Memory", message: String(reply?.error ?? "Nothing changed.") });
+          void refresh();
         } catch (error) {
           context.ui.toast.show({ variant: "error", title: "Memory", message: (error as Error).message ?? String(error) });
         }
@@ -211,7 +144,6 @@ export default Plugin.define({
         const dims = useTerminalDimensions();
         // Shrink to keep MODAL_MARGIN rows free above and below the dialog's background.
         const height = () => Math.max(MODAL_MIN, Math.min(26, dims().height - 2 * MODAL_MARGIN - DIALOG_CHROME));
-        const graph = load(file);
         const rows = rowsOf(graph);
         const obsCount = graph?.entities.reduce((n, e) => n + e.observations.length, 0) ?? 0;
         const [selected, setSelected] = createSignal(Math.max(0, Math.min(start, rows.length - 1)));
@@ -237,7 +169,7 @@ export default Plugin.define({
             });
             if (!ok) return reopen(selected());
           }
-          change(selected(), (lines) => removeLine(lines, target));
+          void change(selected(), { type: "remove", target });
         };
 
         const edit = async () => {
@@ -245,17 +177,17 @@ export default Plugin.define({
           const at = selected();
           if (row?.kind === "observation") {
             const value = await ask({ title: `Edit observation of ${row.entity.name}`, value: row.text });
-            return value ? change(at, (lines) => editLine(lines, targetOf(row)!, value)) : reopen(at);
+            return value ? change(at, { type: "edit", target: targetOf(row)!, value }) : reopen(at);
           }
           if (row?.kind === "entity") {
             const value = await ask({ title: "Rename entity", description: "Its relations follow the new name.", value: row.entity.name });
-            return value ? change(at, (lines) => editLine(lines, targetOf(row)!, value)) : reopen(at);
+            return value ? change(at, { type: "edit", target: targetOf(row)!, value }) : reopen(at);
           }
           if (row?.kind === "relation") {
             const value = await ask({ title: "Edit relation", description: "from --type--> to", value: formatRelation({ ...row.relation, relationType: row.relation.type }) });
             const relation = value ? parseRelation(value) : undefined;
             if (value && !relation) context.ui.toast.show({ variant: "error", title: "Memory", message: "Write it as: from --type--> to" });
-            return relation ? change(at, (lines) => editLine(lines, targetOf(row)!, relation)) : reopen(at);
+            return relation ? change(at, { type: "edit", target: targetOf(row)!, value: relation }) : reopen(at);
           }
         };
 
@@ -266,13 +198,13 @@ export default Plugin.define({
           if (row?.kind === "entity" || row?.kind === "observation") {
             const value = await ask({ title: `New observation for ${row.entity.name}` });
             const end = rows.findIndex((r) => r.kind === "entity" && r.entity === row.entity) + row.entity.observations.length + 1;
-            return value ? change(end, (lines) => addObservation(lines, row.entity.name, value)) : reopen(at);
+            return value ? change(end, { type: "addObservation", name: row.entity.name, text: value }) : reopen(at);
           }
           if (row?.kind === "relations" || row?.kind === "relation") {
             const value = await ask({ title: "New relation", description: "from --type--> to", placeholder: "peter --develops--> opencode" });
             const relation = value ? parseRelation(value) : undefined;
             if (value && !relation) context.ui.toast.show({ variant: "error", title: "Memory", message: "Write it as: from --type--> to" });
-            return relation ? change(rows.length, (lines) => addRelation(lines, relation)) : reopen(at);
+            return relation ? change(rows.length, { type: "addRelation", relation }) : reopen(at);
           }
           return addNewEntity();
         };
@@ -284,7 +216,7 @@ export default Plugin.define({
           const type = await ask({ title: `Type of ${name}`, placeholder: "person, project, tool, …" });
           if (!type) return reopen(at);
           const index = rows.findIndex((r) => r.kind === "relations");
-          change(index === -1 ? rows.length : index, (lines) => addEntity(lines, name, type));
+          void change(index === -1 ? rows.length : index, { type: "addEntity", name, entityType: type });
         };
 
         // Vim motions; the scrollbox stays unfocused so only these keys move it (the wheel still scrolls).
@@ -388,8 +320,8 @@ export default Plugin.define({
       context.ui.dialog.set({ size: "xlarge", centered: true });
     };
 
-    const openGlobal = () => open("Global", ICON.globe, "global", join(GLOBAL_DIR, FILE));
-    const openProject = () => open("Project", ICON.folder, "project", currentProject());
+    const openGlobal = () => void open("Global", ICON.globe, "global");
+    const openProject = () => void open("Project", ICON.folder, "project");
 
     // `bind` is the default; override it in cli.json under keybinds by command id.
     context.keymap.layer(() => ({
@@ -476,8 +408,7 @@ export default Plugin.define({
 
     return () => {
       clearInterval(poll);
-      clearTimeout(timer);
-      watchers.forEach((w) => w.close());
+      unsubscribe?.();
       stopHome?.();
       stopPrompt?.();
     };
