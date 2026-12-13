@@ -18,7 +18,16 @@ An OpenCode V2 plugin that owns everything about `.aim` memory:
 
 ## Installation
 
-Clone it (or add it as a git submodule) somewhere your OpenCode config can reach:
+Pick one of the two ways, then register it as described below and restart OpenCode.
+
+### From npm
+
+The package is published as
+[`@hendrikpeter/opencode-memory-ticker`](https://www.npmjs.com/package/@hendrikpeter/opencode-memory-ticker) and
+ships with the desktop part already built. OpenCode installs npm plugins natively: list the package in the `plugins`
+field of `opencode.jsonc`. To pin a version, use `@hendrikpeter/opencode-memory-ticker@x.y.z` as the package name.
+
+### From git (clone or submodule)
 
 ```bash
 cd ~/.config/opencode
@@ -31,22 +40,25 @@ Don't put it in `plugins/`. OpenCode auto-loads every directory there
 **without options**, so you'd get a second, unconfigured copy next to the one
 you register below. Use a different folder such as `configured-plugins/`.
 
-There is no build step and no npm package: OpenCode loads the TypeScript
-directly. Add the plugin to `~/.config/opencode/opencode.jsonc`:
+OpenCode loads the TypeScript of the server and terminal parts directly, so they need no build; only the desktop
+part does (see [Desktop](#desktop)). To update later, run `git pull` in the plugin folder (or
+`git submodule update --remote configured-plugins/memory-ticker`).
+
+### Configuration
+
+Add the plugin to `~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 "plugins": [
   {
-    "package": "./configured-plugins/memory-ticker",
+    // from git: "./configured-plugins/memory-ticker"
+    "package": "@hendrikpeter/opencode-memory-ticker",
     "options": {
       "globalPath": "~/.config/.aim"
     }
   }
 ]
 ```
-
-Restart OpenCode. To update later, run `git pull` in the plugin folder (or
-`git submodule update --remote configured-plugins/memory-ticker`).
 
 ## Options
 
@@ -91,9 +103,9 @@ reads it fresh on every call, so the agent sees them right away.
 
 ## Desktop
 
-The package also exports `./gui-experimental`, built from `gui.tsx`. It is a prebuilt file, so build it once
-(`dist/` is not committed): `vite build` with the `@opencode/plugin/gui/vite` preset (needs `vite`,
-`vite-plugin-solid`, `solid-js`). Restart OpenCode after adding the export so the service offers it to the desktop app.
+The package also exports `./gui-experimental`, built from `gui.tsx`. From npm it is included. From git, build it once
+(`dist/` is not committed): `bun install && bun run build` in the plugin folder. Restart OpenCode after adding the
+export so the service offers it to the desktop app.
 
 ### Desktop keys
 
@@ -102,14 +114,15 @@ override it, or either key, with the plugin options `leader`, `projectKeybind` a
 
 ## How it works
 
-- `index.ts` (server part) registers the `memory` MCP server and exposes the
-  resolved global path over RPC.
+- `index.ts` (server part) registers the `memory` MCP server and answers the RPC (`src/server`).
 - `tui.tsx` (TUI part) and `gui.tsx` (desktop part) have no filesystem access and do not receive plugin options.
-  Both use the same RPC (`rpc.ts`: `summary`, `graph`, `mutate`, event `changed`). `store.ts` (server) reads and
-  edits the files and watches the memory folders.
-- `memory.ts` edits the memory file for the dialog (`memory.test.ts`, run
-  with `bun test`). It keeps every line it doesn't know, keeps the server's
-  `_aim` marker first, and writes atomically.
+  Both use the same RPC (`src/rpc.ts`: `globalDir`, `summary`, `graph`, `mutate`, event `changed`). The server reads
+  and edits the files and watches the memory folders.
+- The edits keep every line they don't know, keep the server's `_aim` marker first, and write atomically
+  (`src/server/services/lines.ts`, `src/server/repositories/memory-file.ts`; tests in `src/tests`, run with
+  `bun test`).
+
+The layout, the commands (`bun run verify`) and how releases work are in [OUTLINE.md](OUTLINE.md).
 
 ## License
 
