@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "memory-ticker"
 name = "Memory ticker"
-version = "1.0.0"
+version = "2.0.0"
 contract = "1.22"
 entry = "init.js"
 description = "Global and project memory buttons with a dialog to browse and edit the memory."
