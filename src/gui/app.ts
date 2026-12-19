@@ -46,6 +46,8 @@ export function setupApp(ctx: WindowContext) {
   });
 
   // On the start screen, where there is no session: the project memory is the picked project's.
+  // The `iconOnly` option: the start screen's top bar shows only the icons (the text moves into the tooltip).
+  const iconOnly = ctx.options.iconOnly === true;
   ctx.AddSlot({
     id: 'home',
     at: 'titlebar.end',
@@ -55,26 +57,23 @@ export function setupApp(ctx: WindowContext) {
       app.ensure(directory);
       return view.Memo('home', `${app.version()}:${directory}`, () => {
         const summary = app.summary(directory);
+        const button = (
+          key: string,
+          icon: 'globe' | 'folder',
+          label: string,
+          short: string,
+          count: string,
+          scope: 'global' | 'project',
+        ) => {
+          const common = { key, icon, size: 'small', variant: 'ghost', onPress: () => modal.open(scope) } as const;
+          return iconOnly
+            ? ui.iconButton({ ...common, label, help: `${label} · ${count}` })
+            : ui.button({ ...common, text: `${short} ${count}` });
+        };
         return ui.row({ gap: 4, align: 'center' }, [
-          ui.button({
-            key: 'mem-home-global',
-            icon: 'globe',
-            text: `Memory ${fmt(summary?.global)}`,
-            size: 'small',
-            variant: 'ghost',
-            onPress: () => modal.open('global'),
-          }),
+          button('mem-home-global', 'globe', 'Global memory', 'Memory', fmt(summary?.global), 'global'),
           ...(summary?.hasProject
-            ? [
-                ui.button({
-                  key: 'mem-home-project',
-                  icon: 'folder',
-                  text: `Project ${fmt(summary.project)}`,
-                  size: 'small',
-                  variant: 'ghost',
-                  onPress: () => modal.open('project'),
-                }),
-              ]
+            ? [button('mem-home-project', 'folder', 'Project memory', 'Project', fmt(summary.project), 'project')]
             : []),
         ]);
       });

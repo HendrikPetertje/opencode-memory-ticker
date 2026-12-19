@@ -3,8 +3,9 @@ import { emptyGraph, type Graph, parseGraphReply, parseMutateReply, type Scope }
 import { formatRelation, type Op, parseRelation } from '../shared/ops.ts';
 import { RELATION_ERROR, RELATION_HINT, type Row, rowsOf, targetOf } from '../shared/rows.ts';
 import { errorText } from '../shared/values.ts';
+import { createConfigFile } from './config-file.ts';
 import { baseName } from './projects.ts';
-import { type App, unwrap } from './state.ts';
+import { type App, RPC_ID, unwrap } from './state.ts';
 import { TONE } from './theme.ts';
 
 export const DIALOG_ID = 'memory';
@@ -57,6 +58,7 @@ export function createModal(app: App) {
       if (!Dialog.IsOpen(DIALOG_ID)) Dialog.Open(DIALOG_ID);
     }
   };
+  const configFile = createConfigFile(app.ctx, RPC_ID, over);
   const ask = async (title: string, options: { body?: string; initial?: string; placeholder?: string } = {}) =>
     (await over(() => Dialog.PromptAsync({ title, ...options })))?.trim() || undefined;
 
@@ -308,6 +310,15 @@ export function createModal(app: App) {
         ui.frame(
           { direction: 'row', px: 8, py: 6, gap: 4, align: 'center', border: 'border-weak', borderSides: [1, 0, 0, 0] },
           [
+            ui.button({
+              key: 'mem-config',
+              icon: 'edit',
+              text: 'opencode.jsonc',
+              size: 'small',
+              variant: 'ghost',
+              help: 'Open opencode.jsonc, where the plugin options are',
+              onPress: () => void configFile.open(app.routed()),
+            }),
             ui.spacer({ grow: 1 }),
             ui.button({
               key: 'mem-add-relation',

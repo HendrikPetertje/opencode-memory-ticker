@@ -75,6 +75,7 @@ Add the plugin to `~/.config/opencode/opencode.jsonc`:
 | Option | Default | |
 |---|---|---|
 | `globalPath` | `~/.aim` | where the global memory lives |
+| `iconOnly` | `false` | desktop: the start screen's top bar buttons show only their icons (the text moves into the tooltip) |
 
 Project memory needs no configuration: the server uses a `.aim/` folder in the
 project when one exists.

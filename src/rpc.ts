@@ -17,6 +17,7 @@ export const MemoryConfig = Rpc.define({
     summary: { input: { type: 'object' }, output: { type: 'object' } },
     graph: { input: { type: 'object' }, output: { type: 'object' } },
     mutate: { input: { type: 'object' }, output: { type: 'object' } },
+    configFile: { input: { type: 'object' }, output: { type: 'object' } },
   },
   events: { changed: { schema: { type: 'object' } } },
 });

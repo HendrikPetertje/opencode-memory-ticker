@@ -5,4 +5,4 @@ version = "2.0.0"
 contract = "1.22"
 entry = "init.js"
 description = "Global and project memory buttons with a dialog to browse and edit the memory."
-capabilities = ["server-rpc"]
+capabilities = ["server-rpc", "workspace-write"]

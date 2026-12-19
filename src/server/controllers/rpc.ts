@@ -1,4 +1,5 @@
 import { MemoryConfig } from '../../rpc.ts';
+import { configFile } from '../../utils/config-file.ts';
 import type { Server } from '../context.ts';
 import type { WindowInput } from '../types.ts';
 
@@ -13,6 +14,7 @@ export async function registerRpc({ ctx, memory, watchers }: Server) {
     summary: async (input) => memory.summary(input as WindowInput),
     graph: async (input) => memory.graph(input as WindowInput),
     mutate: async (input) => memory.mutate(input as WindowInput),
+    configFile: async () => ({ path: configFile() }),
   });
   watchers.onChange(() => void registration.events.emit('changed', {}));
   return registration;
