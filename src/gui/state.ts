@@ -1,51 +1,98 @@
-import type { MountedSession } from '@opencode/plugin/gui';
-import { MemoryConfig } from '../rpc.ts';
 import { parseSummary, type Summary } from '../shared/graph.ts';
-import type { Ctx } from './declarations.ts';
+import { field } from '../shared/values.ts';
+import { recentProjects } from './projects.ts';
 
-/** A session as far as the state needs it: a mounted one has a directory, the others in the list only an ID. */
-export type Session = MountedSession | undefined;
+/** The id of the server half's RPC (src/rpc.ts). */
+export const RPC_ID = 'memory-ticker';
+export type RpcMethod = 'summary' | 'graph' | 'mutate';
 
-const POLL_MS = 5000;
+const POLL_SECONDS = 5;
 
-/** The project folder for a window without a session (start screen, draft): from the route, else the latest session's. */
-const decodeDir = (segment: string | undefined): string | undefined => {
-  if (!segment) return undefined;
-  try {
-    const text = atob(decodeURIComponent(segment).replace(/-/g, '+').replace(/_/g, '/'));
-    const decoded = new TextDecoder().decode(Uint8Array.from(text, (c) => c.charCodeAt(0)));
-    return decoded.startsWith('/') ? decoded : undefined;
-  } catch {
-    return undefined;
-  }
-};
+/** The RPC wraps a reply or an event's payload; read the first of the places it may sit in that has one of `keys`. */
+export const unwrap = (reply: unknown, keys: string[]): unknown =>
+  [reply, field(reply, 'output'), field(reply, 'data'), field(reply, 'result')].find((candidate) =>
+    keys.some((key) => field(candidate, key) !== undefined),
+  ) ?? reply;
 
-/** The summaries (counts) per session, the RPC glue and the poll. `dispose` stops the poll. */
-export function createState(ctx: Ctx) {
-  const [store, update] = ctx.storage.memory('memory-ticker', {
-    initial: { summaries: {} as Record<string, Summary> },
-  });
-  const rpc = () => ctx.client.rpc(MemoryConfig);
-  const key = (session: Session) => session?.id ?? 'home';
-  const dirOf = (session: Session): string | undefined =>
-    session?.directory ??
-    decodeDir(ctx.router.path().split('?')[0]?.split('/').filter(Boolean)[0]) ??
-    ctx.sessions.list()[0]?.location?.directory;
+/** The summaries (counts) per project folder, the project the start screen works on, and the RPC glue. */
+export function createState(ctx: WindowContext) {
+  const Server = ctx.GetService('Server');
+  const Sessions = ctx.GetService('Sessions');
+  const Toast = ctx.GetService('Toast');
+  const Store = ctx.GetService('Store');
+  const changed = ctx.CreateSignal();
+  const picked = Store.Value('project', '');
+  const summaries: Record<string, Summary> = {};
+  const requested = new Set<string>();
 
-  const toast = (description: string) => ctx.toast.show({ variant: 'error', title: 'Memory', description });
-
-  const refreshSummary = async (session: Session) => {
+  const routed = () => Sessions.Routed() ?? undefined;
+  const recent = () => recentProjects(Sessions.List());
+  /** The last active project (the newest recent one), unless the user picked another while it was the last active. */
+  const project = (): string | undefined => {
+    const list = recent();
+    const latest = list[0]?.directory;
     try {
-      const summary = parseSummary(await rpc().summary({ directory: dirOf(session) }));
-      update((d) => void (d.summaries[key(session)] = summary));
+      const saved: unknown = JSON.parse(picked.Get() || 'null');
+      const choice = field(saved, 'choice');
+      if (field(saved, 'latest') === latest && typeof choice === 'string' && list.some((p) => p.directory === choice))
+        return choice;
+    } catch {
+      // An old or broken value: fall back to the last active project.
+    }
+    return latest;
+  };
+  /** The project on screen: the routed session's, else the picked one. */
+  const directory = (): string | undefined => routed()?.directory ?? project();
+  const key = (dir: string | undefined) => dir ?? 'home';
+
+  const toast = (description: string) => void Toast.Show({ title: 'Memory', description, variant: 'error' });
+
+  const rpc = async (method: RpcMethod, input: Record<string, unknown>) => {
+    const reply = await Server.RpcAsync(RPC_ID, method, input);
+    if (!reply.ok) throw new Error(reply.error ?? `HTTP ${reply.status}`);
+    return reply.json;
+  };
+  const refresh = async (dir: string | undefined) => {
+    try {
+      summaries[key(dir)] = parseSummary(unwrap(await rpc('summary', { directory: dir }), ['global', 'hasProject']));
+      changed.Fire();
     } catch {
       // The server registers its RPC a moment after start; the poll retries.
     }
   };
-  const poll = setInterval(() => void refreshSummary(ctx.sessions.current()), POLL_MS);
-  void refreshSummary(ctx.sessions.current());
+  /** Fetches what is on screen once, from a render. */
+  const ensure = (dir: string | undefined) => {
+    if (requested.has(key(dir))) return;
+    requested.add(key(dir));
+    task.spawn(() => refresh(dir));
+  };
+  const poll = () => {
+    void refresh(directory());
+    task.delay(POLL_SECONDS, poll);
+  };
+  task.delay(POLL_SECONDS, poll);
+  Server.OnEvent(`rpc.${RPC_ID}.changed`).Connect(() => void refresh(directory()));
+  Sessions.RoutedChanged.Connect(() => ensure(directory()));
 
-  return { ctx, store, rpc, key, dirOf, toast, refreshSummary, dispose: () => clearInterval(poll) };
+  return {
+    ctx,
+    rpc,
+    toast,
+    refresh,
+    ensure,
+    summary: (dir: string | undefined) => summaries[key(dir)],
+    version: () => changed.Version(),
+    redraw: () => changed.Fire(),
+    routed,
+    recent,
+    project,
+    directory,
+    setProject: (dir: string) => {
+      picked.Set(JSON.stringify({ choice: dir, latest: recent()[0]?.directory }));
+      changed.Fire();
+      void refresh(dir);
+    },
+  };
 }
 
-export type State = ReturnType<typeof createState>;
+export type App = ReturnType<typeof createState>;

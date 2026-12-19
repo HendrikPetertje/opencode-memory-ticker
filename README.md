@@ -12,9 +12,19 @@ An OpenCode V2 plugin that owns everything about `.aim` memory:
 
 ## Requirements
 
-- OpenCode V2
+- OpenCode 2.6.4 or newer (see [Compatibility](#compatibility))
 - `npx` (Node.js) or `pnpm`, used to launch the MCP server. `npx` is tried
   first, `pnpm dlx` is the fallback.
+
+## Compatibility
+
+Version 2.0 needs **OpenCode 2.6.4 or newer**. Check yours with `opencode --version`.
+
+- The server and terminal parts use `@opencode/plugin` 2.6 (`peerDependencies` says `^2.6.4`).
+- The desktop part is written for the Rust desktop app (plugin contract 1.22, OpenCode 2.6.x). OpenCode dropped the
+  Electron `@opencode/plugin/gui` API in 2.6, and the desktop app no longer loads Electron GUI bundles, so the
+  desktop part of version 1.x does nothing there.
+- On an older OpenCode, stay on version 1.x (git tag `v1.0.0`, or `@hendrikpeter/opencode-memory-ticker@1`).
 
 ## Installation
 
@@ -103,19 +113,23 @@ reads it fresh on every call, so the agent sees them right away.
 
 ## Desktop
 
-The package also exports `./gui-experimental`, built from `gui.tsx`. From npm it is included. From git, build it once
-(`dist/` is not committed): `bun install && bun run build` in the plugin folder. Restart OpenCode after adding the
-export so the service offers it to the desktop app.
+The package also exports `./gui-experimental` (`gui/plugin.toml`, with `gui/init.js` built from `src/gui`). From npm it
+is included. From git, build it once (`gui/init.js` is not committed): `bun install && bun run build` in the plugin
+folder. Restart OpenCode after adding the export so the service offers it to the desktop app.
+
+The global and project memory buttons open one dialog each. Hover a line for its buttons: edit or delete an observation or
+relation, rename or delete an entity, add an observation to it. "Add entity" and "Add relation" are at the bottom. On
+the start screen the project memory dialog has a "Project" row to pick one of your recent projects.
 
 ### Desktop keys
 
-`<leader>k` (project) and `<leader>shift+k` (global) work in the desktop app too. The leader chord is `ctrl+o`;
-override it, or either key, with the plugin options `leader`, `projectKeybind` and `globalKeybind`.
+The desktop app has no leader key. Give `projectKeybind` and `globalKeybind` (plugin options) a key chord such as
+`mod+shift+k` to open the dialogs with a key; `/memory` and `/memory-global` always work.
 
 ## How it works
 
 - `index.ts` (server part) registers the `memory` MCP server and answers the RPC (`src/server`).
-- `tui.tsx` (TUI part) and `gui.tsx` (desktop part) have no filesystem access and do not receive plugin options.
+- `tui.tsx` (TUI part) and `src/gui/entry.ts` (desktop part) have no filesystem access and do not receive plugin options.
   Both use the same RPC (`src/rpc.ts`: `globalDir`, `summary`, `graph`, `mutate`, event `changed`). The server reads
   and edits the files and watches the memory folders.
 - The edits keep every line they don't know, keep the server's `_aim` marker first, and write atomically
